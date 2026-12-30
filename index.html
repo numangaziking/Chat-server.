@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P2P Chat</title>
+<style>
+  body {
+    margin: 0; height: 100vh; display: flex; align-items: center;
+    justify-content: center; background: #1a1a2e;
+    font-family: system-ui, sans-serif;
+  }
+  #app {
+    width: min(420px, 94vw); height: min(620px, 92vh);
+    background: #16213e; border-radius: 14px; overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  }
+  header {
+    padding: 14px 18px; background: #0f3460; color: #fff;
+    font-weight: 600; display: flex; justify-content: space-between;
+    align-items: center;
+  }
+  header small { font-weight: 400; opacity: .7; }
+  #messages {
+    flex: 1; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .msg {
+    max-width: 78%; padding: 8px 12px; border-radius: 12px;
+    font-size: 15px; line-height: 1.4; word-wrap: break-word;
+  }
+  .me { align-self: flex-end; background: #e94560; color: #fff; border-bottom-right-radius: 4px; }
+  .them { align-self: flex-start; background: #fff; color: #222; border-bottom-left-radius: 4px; }
+  .system {
+    align-self: center; font-size: 12px; color: #8a8aa3;
+    background: rgba(255,255,255,.06); padding: 4px 10px; border-radius: 10px;
+  }
+  form {
+    display: flex; gap: 8px; padding: 12px; background: #0f3460;
+  }
+  input {
+    flex: 1; padding: 10px 14px; border: none; border-radius: 20px;
+    outline: none; font-size: 15px;
+  }
+  button {
+    padding: 10px 20px; border: none; border-radius: 20px;
+    background: #e94560; color: #fff; font-weight: 600; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span>Chat</span>
+    <small id="roomLabel"></small>
+  </header>
+  <div id="messages"></div>
+  <form id="form">
+    <input id="input" placeholder="মেসেজ লেখো..." autocomplete="off">
+    <button id="send" disabled>পাঠাও</button>
+  </form>
+</div>
+
+<script>
+// রুমের নাম URL থেকে: index.html?room=abc
+const params = new URLSearchParams(location.search);
+const room = params.get("room") || "default";
+
+document.getElementById("roomLabel").textContent = "রুম: " + room;
+
+const messages = document.getElementById("messages");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+
+const ws = new WebSocket(
+  (location.protocol === "https:" ? "wss://" : "ws://") +
+  location.host + "/?room=" + encodeURIComponent(room)
+);
+
+ws.onopen = () => { sendBtn.disabled = false; };
+
+ws.onmessage = (e) => {
+  const data = JSON.parse(e.data);
+  if (data.type === "chat") {
+    addMessage(data.text, "them");
+  } else if (data.type === "system") {
+    addMessage(data.text, "system");
+  }
+};
+
+ws.onclose = () => {
+  sendBtn.disabled = true;
+  addMessage("সংযোগ বন্ধ হয়েছে", "system");
+};
+
+document.getElementById("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: "chat", text }));
+  addMessage(text, "me");
+  input.value = "";
+});
+
+function addMessage(text, type) {
+  const div = document.createElement("div");
+  div.className = "msg " + type;
+  div.textContent = text;
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+}
+</script>
+</body>
+</html>
