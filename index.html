@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two Strangers Chat</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #1a1a2e; font-family: system-ui, sans-serif;
+  }
+  #app {
+    width: min(440px, 100vw); height: min(680px, 100vh);
+    background: #16213e; display: flex; flex-direction: column;
+    box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  }
+  header {
+    padding: 12px 16px; background: #0f3460; color: #fff;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  header h1 { font-size: 15px; font-weight: 600; }
+  .online { font-size: 12px; background: rgba(255,255,255,.12); padding: 4px 10px; border-radius: 12px; white-space: nowrap; }
+  .online b { color: #4ade80; }
+  .partner {
+    font-size: 13px; color: #cfd6e6;
+    padding: 6px 10px; background: rgba(255,255,255,.08); border-radius: 10px;
+  }
+  .partner b { color: #ffd166; }
+  button { border: none; cursor: pointer; font-family: inherit; }
+  #newChat {
+    background: #e94560; color: #fff; font-size: 12px; font-weight: 600;
+    padding: 6px 12px; border-radius: 16px;
+  }
+  #messages {
+    flex: 1; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .msg {
+    max-width: 78%; padding: 8px 12px; border-radius: 12px;
+    font-size: 15px; line-height: 1.4; word-wrap: break-word;
+  }
+  .me { align-self: flex-end; background: #e94560; color: #fff; border-bottom-right-radius: 4px; }
+  .them { align-self: flex-start; background: #fff; color: #222; border-bottom-left-radius: 4px; }
+  .system {
+    align-self: center; font-size: 12px; color: #9aa0b5;
+    background: rgba(255,255,255,.06); padding: 4px 10px; border-radius: 10px;
+    text-align: center;
+  }
+  form { display: flex; gap: 8px; padding: 12px; background: #0f3460; }
+  input[type="text"] {
+    flex: 1; padding: 10px 14px; border: none; border-radius: 20px;
+    outline: none; font-size: 15px;
+  }
+  form button {
+    padding: 10px 18px; border-radius: 20px; background: #e94560;
+    color: #fff; font-weight: 600;
+  }
+  form button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="row">
+      <h1>Two Strangers</h1>
+      <span class="online">অনলাইন: <b id="onlineCount">0</b></span>
+      <button id="newChat">নতুন চ্যাট</button>
+    </div>
+    <div class="partner" id="partnerBar">তোমার দেশ: <b id="selfCountry">—</b></div>
+    <div class="partner" id="partnerLine">সামনের জনের জন্য অপেক্ষা...</div>
+  </header>
+  <div id="messages"></div>
+  <form id="form">
+    <input id="input" type="text" placeholder="মেসেজ লেখো..." autocomplete="off" disabled>
+    <button id="send" disabled>পাঠাও</button>
+  </form>
+</div>
+
+<script>
+const messagesEl = document.getElementById("messages");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+const partnerLine = document.getElementById("partnerLine");
+const selfCountry = document.getElementById("selfCountry");
+
+let ws = null;
+
+function addMessage(text, type) {
+  const div = document.createElement("div");
+  div.className = "msg " + type;
+  div.textContent = text;
+  messagesEl.appendChild(div);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+async function detectCountry() {
+  try {
+    const r = await fetch("https://ipapi.co/json/");
+    const d = await r.json();
+    return d.country_code || "";
+  } catch {
+    return "";
+  }
+}
+
+async function connect() {
+  if (ws) { try { ws.close(); } catch {} }
+
+  const country = await detectCountry();
+  const proto = location.protocol === "https:" ? "wss://" : "ws://";
+  ws = new WebSocket(proto + location.host);
+
+  ws.onopen = () => {
+    input.disabled = false;
+    sendBtn.disabled = false;
+    ws.send(JSON.stringify({ type: "start", country }));
+  };
+
+  ws.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+
+    if (data.type === "online") {
+      document.getElementById("onlineCount").textContent = data.count;
+
+    } else if (data.type === "self") {
+      selfCountry.textContent = data.countryName;
+
+    } else if (data.type === "partner") {
+      if (data.countryName) {
+        partnerLine.innerHTML = "তুমি চ্যাট করছ: <b>" + data.countryName + "</b>";
+      } else {
+        partnerLine.textContent = "সামনের জনের জন্য অপেক্ষা...";
+      }
+
+    } else if (data.type === "chat") {
+      addMessage(data.text, "them");
+
+    } else if (data.type === "system") {
+      addMessage(data.text, "system");
+    }
+  };
+
+  ws.onclose = () => {
+    input.disabled = true;
+    sendBtn.disabled = true;
+    addMessage("সংযোগ বন্ধ হয়েছে", "system");
+  };
+}
+
+document.getElementById("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: "chat", text }));
+  addMessage(text, "me");
+  input.value = "";
+});
+
+document.getElementById("newChat").addEventListener("click", async () => {
+  messagesEl.innerHTML = "";
+  partnerLine.textContent = "সামনের জনের জন্য অপেক্ষা...";
+  await connect();
+});
+
+connect();
+</script>
+</body>
+</html>
